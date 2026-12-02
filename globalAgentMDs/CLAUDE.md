@@ -10,24 +10,41 @@
 
 ---
 
-## Response Footer — PR / Worktree / Branch
+## Response Footer — PR / Open Questions
 
 - End EVERY response with this footer, last thing in the reply — user runs many agents in parallel windows and needs to see where each one stands at a glance
-- Check fresh state before writing it (don't guess from earlier turns): `git branch --show-current`, `git rev-parse --git-dir --git-common-dir` (differ → linked worktree), `gh pr view --json url,state`
 - Format:
   ```
+  Ticket #<TICKET_NUMBER>:<TICKET_TITLE>
+  Ticket Status: <swimlane>
   PR: <merged-pr-url> MERGED
       <open-pr-url> open
-  Worktree: <absolute-worktree-path>
-  Branch: <branch-name>
+  Worktree: <worktree-path>
+  Branch: <branch> · <clean | N uncommitted, M unpushed>
+  Open Questions: <count>
   ```
+- Ticket line rules:
+  - From a `Ticket #N: <title>` prompt (see Project Tracker section) → `Ticket #<N>:<title>`
+  - No ticket this session → `Ticket: -`
+- Ticket Status rules:
+  - Current swimlane display name — last lane move made this session, else the prompt's `Status: <lane>`
+  - Unknown / no ticket → `Ticket Status: -`
+- Worktree / Branch rules (pwd repo only):
+  - Worktree = `git rev-parse --show-toplevel`, `~`-abbreviated — main checkout or linked worktree, whichever pwd is in
+  - Branch = `git branch --show-current` + dirty state from `git status --porcelain` and `git rev-list --count @{u}..HEAD`
+  - Not in a git repo → `Worktree: <pwd> — no git`, `Branch: -`
+  - Edits made outside the pwd repo aren't shown — call them out in the reply body above the footer
+- PR state check: `gh pr view --json url,state` — PR lines cover the pwd repo only
+- Batch all footer checks into a turn's existing tool calls — never spend a separate round trip on them (each extra round trip re-reads the whole context)
+  - Turn made no tool calls and touched nothing git/PR-related → reuse last known footer state
 - PR line rules:
   - PR merged earlier this session → its URL + `MERGED`; open PR for the current branch → its URL + `open`, on the line beneath
   - Only one of the two exists → just that one line
-  - Neither → `PR: -`
-- Worktree: linked worktree's absolute path; main checkout (not a worktree) → `Worktree: -`
-- Branch: always present; on main → `Branch: main`
-- Not in a git repo → `PR: -`, `Worktree: -`, `Branch: -`
+  - Neither, or not in a git repo → `PR: -`
+- Safe to close = `Branch:` line `clean`, no outside-repo edits called out, `Open Questions: 0`
+- Open Questions: count of things waiting on the user — unanswered questions you asked, decisions/confirmations you need, or blockers only the user can clear. Tallied across the whole session, not just this reply; drops when answered
+  - Purpose: `0` = tab safe to close, nothing lost. Never `0` while the session needs user input to finish
+  - Always a number, even outside a git repo; >0 → list them as numbered one-liners just above the footer
 
 ---
 
@@ -38,17 +55,13 @@
 
 ---
 
-## Project Tracker — Ticket Status Updates
+## Project Tracker — Editing Tickets
 
-- Prompt shaped `Ticket #N: <title>` + `Status: <lane>` = a ticket from the user's Project Tracker app. Keep its status in sync as the work moves
-- Lane moves by event (lane ids, not display names — names vary per board, e.g. `in-pr` = "Merge Request" on one, "In PR" on another):
-  - work starts → `in-development`
-  - PR opened → `in-pr`
-  - PR merged to `main` → `in-dev`
-  - shipped in a release → `in-production` (only when the user says so)
-- Move on the event itself, no need to ask. Report the move (from → to) in the reply
+- Prompt shaped `Ticket #N: <title>` + `Status: <lane>` = a ticket from the user's Project Tracker app
+- When and where to move a ticket comes from the prompt (lane prompt, full auto section, user's steps), never from here. No instruction to move → don't move it
+- Use lane ids, not display names — names vary per board (e.g. `in-pr` = "Merge Request" on one, "In PR" on another). Report any move (from → to) in the reply
 - DB: `~/Library/Application Support/Project Tracker/project-tracker.sqlite`, edit with `/usr/bin/sqlite3`
-- App MUST be closed first (interim — revisit once DB updates go through the app instead of the file): it's sql.js — holds the whole DB in memory and rewrites the file on every save, so an open app silently clobbers the edit. Check `ps -axo pid,command` for `Project Tracker` or the repo's `node_modules/electron`. Running → ask the user to quit it, never write
+- Safe to write while the app is open: it's `node:sqlite` in WAL mode with `busy_timeout`, saves write only fields changed since its last read, and it polls `PRAGMA data_version` to refresh on outside writes. Keep each edit to one statement or one `BEGIN…COMMIT`. Only race left: a field the user is editing in the app at that same moment → last writer wins
 - Ticket `number` is unique per project, NOT globally (same number exists across projects). Always filter by `project_path` too
 - `project_path` = the repo's main checkout path, not a worktree path. Inside a worktree resolve it with `dirname "$(git rev-parse --path-format=absolute --git-common-dir)"`
 - Look up first, then update by the row's `id`:
@@ -59,8 +72,9 @@
   PRAGMA integrity_check;
   ```
 - `updated_at` format: `2026-10-21T04:17:05.000Z` (`date -u +%Y-%m-%dT%H:%M:%S.000Z`)
+- Text from a file (description, `*_json` fields) → `CAST(readfile('<path>') AS TEXT)`, never bare `readfile()`: it returns a BLOB, which SQLite stores as-is in a TEXT column
 - Target lane missing from that board's `swim_lanes` → ask, don't invent one. `unassigned` is a virtual lane with no row — valid `lane_id` anyway
-- Back up the DB to the scratchpad before writing; delete the backup once `integrity_check` returns `ok` (Workspace Hygiene)
+- Back up the DB to the scratchpad before writing — with `sqlite3 <db> ".backup '<scratchpad>/db-backup.sqlite'"`, not `cp`: in WAL mode recent commits can live in the `-wal` file, which a plain copy misses. Delete the backup once `integrity_check` returns `ok` (Workspace Hygiene)
 
 ---
 
