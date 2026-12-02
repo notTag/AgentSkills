@@ -1,6 +1,6 @@
 ---
 name: light-review
-version: 1.0.0
+version: 1.1.0
 description: |
   Review open PRs/MRs in the current repo, delete unnecessary code, push any
   needed fixes onto the PR branch, and merge each one judged worthy. Works with
@@ -72,11 +72,34 @@ Look for, in order:
 - Unnecessary code → delete: dead code, unused imports/vars/params, debug
   prints, commented-out blocks, speculative abstractions (one-impl interfaces,
   unused config/flags), duplicated helpers that already exist in the repo,
-  comments restating the code, stray temp/artifact files.
+  stray temp/artifact files.
+- Comments the diff adds or touches → triage per **Comment triage** below.
 - Readability per global rules: decompose dense lines, descriptive names.
 - Missing check: non-trivial logic with no test → add the smallest one.
 
 Stay in the PR's scope. Unrelated issues → note in the report, don't fix.
+
+#### Comment triage
+
+Classify every comment the diff adds or touches as exactly one:
+
+| Kind | Means | Action |
+|------|-------|--------|
+| Tautology | Repeats what the code already shows | Delete |
+| Stale | References code/impl detail no longer true or relevant | Delete |
+| Excuse | Explains away a hacky impl (`// hack`, `// workaround for now`, `// TODO: do properly`) | Delete + file an issue to fix the hack |
+| Decision Record | Documents an important, non-obvious decision about the code | Move into an ADR |
+
+- Excuse → `gh issue create --title "<fix: what's hacky>" --body "<file:line, what the hack is, what proper looks like>"`
+  (GitLab: `glab issue create`). No assistant attribution. Fork PR / no push
+  rights → still file the issue, list the deletion in the review comment.
+- Decision Record → ADR in the repo's existing ADR dir (look for `docs/adr/`,
+  `adr/`, `docs/decisions/`); none → create `docs/adr/`. Next number,
+  `NNNN-<kebab-title>.md`, sections: Status (Accepted), Context, Decision,
+  Consequences. Delete the comment from the code; if the reader at that spot
+  genuinely needs a pointer, leave one line: `// see docs/adr/NNNN-<title>.md`.
+- Unsure between Decision Record and Tautology → it's a Tautology if deleting
+  it loses nothing a competent reader couldn't recover from the code.
 
 ### 4. Fix
 
@@ -127,6 +150,7 @@ One line per PR:
 #<n> <title> — merged | blocked: <reason> | skipped: <reason>
 	trimmed: <what was deleted>
 	fixed: <what was changed>
+	comments: <N deleted> · issues: <#urls> · ADRs: <paths>
 ```
 
 Then any out-of-scope issues noticed. Nothing else.
