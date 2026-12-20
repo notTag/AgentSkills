@@ -1,5 +1,11 @@
 # Global Claude Config
 
+## Communication
+
+- Say more with less words without sacrificing clarity
+
+---
+
 ## Workspace Hygiene
 
 - Tool-generated temp artifacts (sandboxed SwiftPM locks like `_Users_*.lock`, `TemporaryDirectory.*` dirs, /tmp scratch files, `*.bak` backups Claude created) get DELETED when the task that produced them completes — never gitignored to hide them
@@ -161,19 +167,8 @@ mode select
 
 ## Tools Reference
 
-- Log commands to `~/.claude/tools-used.md`, grouped by tool
-- Add as used — not end of session
 - `grep`/`rg` via Bash are BLOCKED — do NOT attempt. Use fff MCP tools for ALL file search AND grep/content search — not default Grep tool, not `rtk grep`, not `grep`/`rg`/`egrep`/`fgrep` via Bash
 - Use ctx7 MCP for documentation and reference lookups (library docs, framework APIs, specs) — prefer over WebFetch/WebSearch for known libraries
-
----
-
-## Communication Mode
-
-- Session start: activate caveman ultra mode immediately
-- Drop articles + filler, abbreviate (DB/auth/config/req/res/fn/impl), arrows for causality (X → Y), fragments OK
-- Exceptions stay normal: code/commits/PRs, security warnings, destructive op confirmations
-- Off only if user says "stop caveman" or "normal mode"
 
 ---
 
@@ -194,7 +189,7 @@ mode select
 
 **Storage** (lookup order, first hit wins):
 1. `<project-root>/.claude-vars.json` — per-project override
-2. `~/.claude/agent-vars.json` — global default
+2. `~/.claude/agent-vars.json` — global default (intentionally `~/.claude`, shared across all Claude config profiles)
 
 Both files: flat JSON `{ "name": "value", ... }`. Create on first write if missing. Add `.claude-vars.json` to project `.gitignore` unless the user says otherwise (may contain local paths).
 
@@ -264,19 +259,7 @@ Both files: flat JSON `{ "name": "value", ... }`. Create on first write if missi
 - Comments earn their place by explaining WHY, not WHAT: rationale, non-obvious constraints, security reasoning, links to findings, "this looks wrong but isn't because…". A comment that restates what the code already says is dead weight
 - A comment is a code smell when it compensates for a bad name or a dense expression. `// the length of the path` next to `n` means the variable should be `lenRelPath`, not that the comment was needed
 - Why: comments drift out of sync with code and lie; names and structure can't lie — they ARE the code. Self-documenting code stays correct by construction
-- Builds on [[code-readability-decompose-dense-lines]] + [[naming-descriptive-over-abbreviated]]: decomposition + good names ARE the mechanism that makes code self-documenting
-
----
-
-## GSD Workflow — Branch + PR per Phase
-
-- Every GSD phase gets its own branch + PR
-- Branch name: `phase-{N}/{1-2-word-qualifier}` — qualifier captures phase essence (e.g., `phase-1/toolchain`, `phase-2/template-engine`)
-- All commits associated with a phase live in that branch's PR — research, plan, execution, verification, summaries — everything
-- Create the branch BEFORE invoking `/gsd-plan-phase N` or `/gsd-execute-phase N` (or rebase retroactively if forgotten)
-- Open the PR against the project's default branch at phase completion (after `/gsd-execute-phase N` returns success)
-- Even when a remote doesn't exist yet, create one (`gh repo create`) — phase isolation is the rule, not the exception
-- Why: phase = atomic unit of GSD scope (requirements → research → plan → code → verification). PR review aligns with that atomicity. Bisect, revert, and history-mining all become trivial.
+- Builds on "Code Readability — Decompose Dense Lines" + "Naming — Descriptive Over Abbreviated": decomposition + good names ARE the mechanism that makes code self-documenting
 
 ---
 
@@ -290,66 +273,3 @@ When `Learning` output style active, "Learn by Doing" contribution requests targ
 Rationale: requirement authoring = product/PM exercise, not SWE learning opportunity. Scaffold those self; reserve human contribution slot for code + architecture where tradeoffs matter.
 
 @RTK.md
-
-# context-mode — MANDATORY routing rules
-
-You have context-mode MCP tools available. These rules are NOT optional — they protect your context window from flooding. A single unrouted command can dump 56 KB into context and waste the entire session.
-
-## BLOCKED commands — do NOT attempt these
-
-### curl / wget — BLOCKED
-Any Bash command containing `curl` or `wget` is intercepted and replaced with an error message. Do NOT retry.
-Instead use:
-- `ctx_fetch_and_index(url, source)` to fetch and index web pages
-- `ctx_execute(language: "javascript", code: "const r = await fetch(...)")` to run HTTP calls in sandbox
-
-### Inline HTTP — BLOCKED
-Any Bash command containing `fetch('http`, `requests.get(`, `requests.post(`, `http.get(`, or `http.request(` is intercepted and replaced with an error message. Do NOT retry with Bash.
-Instead use:
-- `ctx_execute(language, code)` to run HTTP calls in sandbox — only stdout enters context
-
-### WebFetch — BLOCKED
-WebFetch calls are denied entirely. The URL is extracted and you are told to use `ctx_fetch_and_index` instead.
-Instead use:
-- `ctx_fetch_and_index(url, source)` then `ctx_search(queries)` to query the indexed content
-
-## REDIRECTED tools — use sandbox equivalents
-
-### Bash (>20 lines output)
-Bash is ONLY for: `git`, `mkdir`, `rm`, `mv`, `cd`, `ls`, `npm install`, `pip install`, and other short-output commands.
-For everything else, use:
-- `ctx_batch_execute(commands, queries)` — run multiple commands + search in ONE call
-- `ctx_execute(language: "shell", code: "...")` — run in sandbox, only stdout enters context
-
-### Read (for analysis)
-If you are reading a file to **Edit** it → Read is correct (Edit needs content in context).
-If you are reading to **analyze, explore, or summarize** → use `ctx_execute_file(path, language, code)` instead. Only your printed summary enters context. The raw file content stays in the sandbox.
-
-### Grep (large results)
-Grep results can flood context. Use `ctx_execute(language: "shell", code: "grep ...")` to run searches in sandbox. Only your printed summary enters context.
-
-## Tool selection hierarchy
-
-1. **GATHER**: `ctx_batch_execute(commands, queries)` — Primary tool. Runs all commands, auto-indexes output, returns search results. ONE call replaces 30+ individual calls.
-2. **FOLLOW-UP**: `ctx_search(queries: ["q1", "q2", ...])` — Query indexed content. Pass ALL questions as array in ONE call.
-3. **PROCESSING**: `ctx_execute(language, code)` | `ctx_execute_file(path, language, code)` — Sandbox execution. Only stdout enters context.
-4. **WEB**: `ctx_fetch_and_index(url, source)` then `ctx_search(queries)` — Fetch, chunk, index, query. Raw HTML never enters context.
-5. **INDEX**: `ctx_index(content, source)` — Store content in FTS5 knowledge base for later search.
-
-## Subagent routing
-
-When spawning subagents (Agent/Task tool), the routing block is automatically injected into their prompt. Bash-type subagents are upgraded to general-purpose so they have access to MCP tools. You do NOT need to manually instruct subagents about context-mode.
-
-## Output constraints
-
-- Keep responses under 500 words.
-- Write artifacts (code, configs, PRDs) to FILES — never return them as inline text. Return only: file path + 1-line description.
-- When indexing content, use descriptive source labels so others can `ctx_search(source: "label")` later.
-
-## ctx commands
-
-| Command | Action |
-|---------|--------|
-| `ctx stats` | Call the `ctx_stats` MCP tool and display the full output verbatim |
-| `ctx doctor` | Call the `ctx_doctor` MCP tool, run the returned shell command, display as checklist |
-| `ctx upgrade` | Call the `ctx_upgrade` MCP tool, run the returned shell command, display as checklist |
