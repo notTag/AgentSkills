@@ -29,6 +29,7 @@ skills/
 |-------|---------|
 | `daily` | Summarize the current session into `~/.claude/daily-tracker.md`, then prompt `/clear`. |
 | `session-handoff` | Bridge context across `/clear` — `put` snapshots session state into `.session-handoff.md`, `get` restores it in the next session. |
+| `close-tabs` | Close Project Tracker orchestrator and ticket-agent tabs with no open questions, using the Auto Run orchestrators' close rules. |
 
 ### Git & commits
 | Skill | Purpose |
